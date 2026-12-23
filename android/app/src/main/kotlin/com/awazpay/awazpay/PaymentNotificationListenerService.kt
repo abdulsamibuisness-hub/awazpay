@@ -10,12 +10,14 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        AwazDiagnostics.markListenerConnected(applicationContext)
         AwazForegroundService.syncWithSettings(applicationContext)
         UrduVoiceSpeaker.ensureInitialized(applicationContext)
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        AwazDiagnostics.log(applicationContext, "Listener disconnected; rebinding")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             try {
                 requestRebind(ComponentName(this, PaymentNotificationListenerService::class.java))
@@ -32,13 +34,10 @@ class PaymentNotificationListenerService : NotificationListenerService() {
         if (packageName == applicationContext.packageName) return
 
         val notification = sbn.notification ?: return
-        // Skip ongoing or group summary notifications
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         if ((notification.flags and Notification.FLAG_ONGOING_EVENT) != 0) return
 
         val settings = AwazPayPrefs.getSettings(applicationContext)
-        if (!settings.masterEnabled) return
-
         val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString() ?: ""
@@ -55,27 +54,38 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             settings = settings
         ) ?: return
 
+        if (!settings.masterEnabled) {
+            AwazDiagnostics.log(applicationContext, "Skipped ${payment.walletName} (master OFF)")
+            return
+        }
+
         if (AwazPayPrefs.isDuplicateAndRecord(
                 applicationContext,
                 payment.fingerprint(),
                 settings.duplicateCooldownSeconds
             )
         ) {
+            AwazDiagnostics.log(applicationContext, "Skipped duplicate ${payment.walletName} ${payment.amount}")
             return
         }
 
         AwazPayPrefs.addTransaction(applicationContext, payment.toJsonObject())
         PaymentEventBridge.emitPayment(payment.toMap())
+        AwazDiagnostics.log(applicationContext, "Notif ${payment.walletName} Rs.${payment.amount.toLong()}")
+
         val romanFallback = PaymentParser.buildRomanAnnouncement(
             walletName = payment.walletName,
             amount = payment.amount,
             sender = if (settings.announceSender) payment.sender else null
         )
-        AwazForegroundService.speak(
+
+        // Speak DIRECTLY with WakeLock — never gate speech on startForegroundService()
+        UrduVoiceSpeaker.announce(
             context = applicationContext,
-            urduText = payment.urduAnnouncement,
-            romanFallback = romanFallback,
-            force = false
+            text = payment.urduAnnouncement,
+            settings = settings,
+            romanFallback = romanFallback
         )
+        AwazForegroundService.syncWithSettings(applicationContext)
     }
 }

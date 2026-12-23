@@ -1,6 +1,8 @@
 package com.awazpay.awazpay
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -46,7 +48,9 @@ class MainActivity : FlutterActivity() {
                                 "urduVoiceAvailable" to (tts["urduAvailable"] ?: false),
                                 "offlineUrduReady" to (tts["offlineUrduReady"] ?: false),
                                 "activeLocale" to (tts["activeLocale"] ?: "ur-PK"),
-                                "enginePackage" to (tts["enginePackage"] ?: "")
+                                "enginePackage" to (tts["enginePackage"] ?: ""),
+                                "alarmVolume" to (tts["alarmVolume"] ?: ""),
+                                "musicVolume" to (tts["musicVolume"] ?: "")
                             )
                         )
                     }
@@ -208,6 +212,42 @@ class MainActivity : FlutterActivity() {
                             romanFallback = romanFallback
                         )
                         result.success(payment.toMap())
+                    }
+
+                    "scheduleLockScreenTest" -> {
+                        val delaySeconds = (call.argument<Int>("delaySeconds") ?: 10).coerceIn(3, 60)
+                        val triggerAt = System.currentTimeMillis() + (delaySeconds * 1000L)
+                        val alarmManager = getSystemService(Context.ALARM_SERVICE) as AlarmManager
+                        val intent = Intent(this, LockScreenTestReceiver::class.java)
+                        val pendingFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        } else {
+                            PendingIntent.FLAG_UPDATE_CURRENT
+                        }
+                        val pi = PendingIntent.getBroadcast(this, 7099, intent, pendingFlags)
+                        try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarmManager.canScheduleExactAlarms()) {
+                                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                            } else {
+                                alarmManager.set(AlarmManager.RTC_WAKEUP, triggerAt, pi)
+                            }
+                            AwazDiagnostics.log(applicationContext, "Scheduled lock test in ${delaySeconds}s")
+                            result.success(true)
+                        } catch (e: Exception) {
+                            AwazDiagnostics.log(applicationContext, "Lock test schedule err: ${e.message}")
+                            result.success(false)
+                        }
+                    }
+
+                    "getDiagnostics" -> {
+                        result.success(AwazDiagnostics.snapshot(applicationContext))
+                    }
+
+                    "clearDiagnostics" -> {
+                        AwazDiagnostics.clearLogs(applicationContext)
+                        result.success(true)
                     }
 
                     else -> result.notImplemented()

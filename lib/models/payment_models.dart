@@ -192,10 +192,11 @@ class SoundboxSettings {
     },
     this.customPackages = const [],
     this.customKeywords = const [],
-    this.speechRate = 1.0,
+    this.speechRate = 1.12,
     this.chimeEnabled = true,
     this.announceSender = true,
     this.boostVolume = true,
+    this.extraLoudBoost = true,
     this.targetVolumePercent = 100,
     this.repeatCount = 1,
     this.minAmount = 0,
@@ -203,6 +204,7 @@ class SoundboxSettings {
     this.quietHoursEnabled = false,
     this.quietStartHour = 23,
     this.quietEndHour = 7,
+    this.settingsVersion = 2,
   });
 
   final bool masterEnabled;
@@ -214,6 +216,7 @@ class SoundboxSettings {
   final bool chimeEnabled;
   final bool announceSender;
   final bool boostVolume;
+  final bool extraLoudBoost;
   final int targetVolumePercent;
   final int repeatCount;
   final double minAmount;
@@ -221,6 +224,7 @@ class SoundboxSettings {
   final bool quietHoursEnabled;
   final int quietStartHour;
   final int quietEndHour;
+  final int settingsVersion;
 
   SoundboxSettings copyWith({
     bool? masterEnabled,
@@ -232,6 +236,7 @@ class SoundboxSettings {
     bool? chimeEnabled,
     bool? announceSender,
     bool? boostVolume,
+    bool? extraLoudBoost,
     int? targetVolumePercent,
     int? repeatCount,
     double? minAmount,
@@ -239,6 +244,7 @@ class SoundboxSettings {
     bool? quietHoursEnabled,
     int? quietStartHour,
     int? quietEndHour,
+    int? settingsVersion,
   }) {
     return SoundboxSettings(
       masterEnabled: masterEnabled ?? this.masterEnabled,
@@ -250,6 +256,7 @@ class SoundboxSettings {
       chimeEnabled: chimeEnabled ?? this.chimeEnabled,
       announceSender: announceSender ?? this.announceSender,
       boostVolume: boostVolume ?? this.boostVolume,
+      extraLoudBoost: extraLoudBoost ?? this.extraLoudBoost,
       targetVolumePercent: targetVolumePercent ?? this.targetVolumePercent,
       repeatCount: repeatCount ?? this.repeatCount,
       minAmount: minAmount ?? this.minAmount,
@@ -258,6 +265,7 @@ class SoundboxSettings {
       quietHoursEnabled: quietHoursEnabled ?? this.quietHoursEnabled,
       quietStartHour: quietStartHour ?? this.quietStartHour,
       quietEndHour: quietEndHour ?? this.quietEndHour,
+      settingsVersion: settingsVersion ?? this.settingsVersion,
     );
   }
 
@@ -286,6 +294,8 @@ class SoundboxSettings {
       chimeEnabled: map['chimeEnabled'] as bool? ?? defaults.chimeEnabled,
       announceSender: map['announceSender'] as bool? ?? defaults.announceSender,
       boostVolume: map['boostVolume'] as bool? ?? defaults.boostVolume,
+      extraLoudBoost:
+          map['extraLoudBoost'] as bool? ?? defaults.extraLoudBoost,
       targetVolumePercent:
           (map['targetVolumePercent'] as num?)?.toInt() ??
               defaults.targetVolumePercent,
@@ -301,6 +311,7 @@ class SoundboxSettings {
           (map['quietStartHour'] as num?)?.toInt() ?? defaults.quietStartHour,
       quietEndHour:
           (map['quietEndHour'] as num?)?.toInt() ?? defaults.quietEndHour,
+      settingsVersion: (map['settingsVersion'] as num?)?.toInt() ?? 2,
     );
   }
 
@@ -314,6 +325,7 @@ class SoundboxSettings {
         'chimeEnabled': chimeEnabled,
         'announceSender': announceSender,
         'boostVolume': boostVolume,
+        'extraLoudBoost': extraLoudBoost,
         'targetVolumePercent': targetVolumePercent,
         'repeatCount': repeatCount,
         'minAmount': minAmount,
@@ -321,7 +333,35 @@ class SoundboxSettings {
         'quietHoursEnabled': quietHoursEnabled,
         'quietStartHour': quietStartHour,
         'quietEndHour': quietEndHour,
+        'settingsVersion': settingsVersion,
       };
+}
+
+class DiagnosticsSnapshot {
+  const DiagnosticsSnapshot({
+    this.foregroundRunning = false,
+    this.listenerConnectedAt = 'Never',
+    this.lastSpeechAt = 'None yet',
+    this.ttsState = 'Unknown',
+    this.logs = const [],
+  });
+
+  final bool foregroundRunning;
+  final String listenerConnectedAt;
+  final String lastSpeechAt;
+  final String ttsState;
+  final List<String> logs;
+
+  factory DiagnosticsSnapshot.fromMap(Map<dynamic, dynamic> map) {
+    return DiagnosticsSnapshot(
+      foregroundRunning: map['foregroundRunning'] as bool? ?? false,
+      listenerConnectedAt: (map['listenerConnectedAt'] ?? 'Never').toString(),
+      lastSpeechAt: (map['lastSpeechAt'] ?? 'None yet').toString(),
+      ttsState: (map['ttsState'] ?? 'Unknown').toString(),
+      logs: (map['logs'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
+    );
+  }
 }
 
 class ServiceStatus {
@@ -334,6 +374,8 @@ class ServiceStatus {
     this.urduVoiceAvailable = false,
     this.activeLocale = 'ur-PK',
     this.enginePackage = '',
+    this.alarmVolume = '',
+    this.musicVolume = '',
   });
 
   final String platform;
@@ -344,6 +386,8 @@ class ServiceStatus {
   final bool urduVoiceAvailable;
   final String activeLocale;
   final String enginePackage;
+  final String alarmVolume;
+  final String musicVolume;
 
   bool get isAndroid => platform == 'android';
   bool get isReady =>
@@ -361,6 +405,8 @@ class ServiceStatus {
       urduVoiceAvailable: map['urduVoiceAvailable'] as bool? ?? false,
       activeLocale: (map['activeLocale'] ?? 'ur-PK').toString(),
       enginePackage: (map['enginePackage'] ?? '').toString(),
+      alarmVolume: (map['alarmVolume'] ?? '').toString(),
+      musicVolume: (map['musicVolume'] ?? '').toString(),
     );
   }
 }

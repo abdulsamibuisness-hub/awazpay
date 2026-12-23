@@ -149,6 +149,44 @@ class NativeBridge {
     } catch (_) {}
   }
 
+  Future<bool> scheduleLockScreenTest({int delaySeconds = 10}) async {
+    if (!_isAndroidNative) return false;
+    try {
+      return await _method.invokeMethod<bool>(
+            'scheduleLockScreenTest',
+            {'delaySeconds': delaySeconds},
+          ) ??
+          false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<DiagnosticsSnapshot> getDiagnostics() async {
+    if (!_isAndroidNative) {
+      return const DiagnosticsSnapshot(
+        foregroundRunning: false,
+        listenerConnectedAt: 'iOS / Preview',
+        lastSpeechAt: 'N/A',
+        ttsState: 'Simulator mode',
+      );
+    }
+    try {
+      final map = await _method.invokeMapMethod<String, dynamic>(
+        'getDiagnostics',
+      );
+      if (map != null) return DiagnosticsSnapshot.fromMap(map);
+    } catch (_) {}
+    return const DiagnosticsSnapshot();
+  }
+
+  Future<void> clearDiagnostics() async {
+    if (!_isAndroidNative) return;
+    try {
+      await _method.invokeMethod('clearDiagnostics');
+    } catch (_) {}
+  }
+
   Future<PaymentTransaction> simulatePayment({
     required String walletId,
     required String walletName,

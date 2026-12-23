@@ -16,6 +16,7 @@ class HomeScreen extends StatelessWidget {
     required this.onOpenTtsSettings,
     required this.onRequestBatteryOptimization,
     required this.onQuickTest,
+    required this.onLockScreenTest,
     required this.onOpenSimulator,
     required this.onReplay,
     required this.onDeleteTx,
@@ -31,6 +32,7 @@ class HomeScreen extends StatelessWidget {
   final VoidCallback onOpenTtsSettings;
   final VoidCallback onRequestBatteryOptimization;
   final VoidCallback onQuickTest;
+  final VoidCallback onLockScreenTest;
   final VoidCallback onOpenSimulator;
   final ValueChanged<PaymentTransaction> onReplay;
   final ValueChanged<PaymentTransaction> onDeleteTx;
@@ -313,6 +315,29 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: onLockScreenTest,
+                  icon: const Icon(Icons.screen_lock_portrait_rounded, size: 17),
+                  label: const Text('Lock Screen Test (10 sec baad bolay)'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AwazTheme.mint,
+                    side: BorderSide(
+                      color: AwazTheme.mint.withValues(alpha: 0.45),
+                    ),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    textStyle: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),

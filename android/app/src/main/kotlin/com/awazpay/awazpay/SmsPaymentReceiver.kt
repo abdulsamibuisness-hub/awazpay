@@ -35,21 +35,33 @@ class SmsPaymentReceiver : BroadcastReceiver() {
                 settings.duplicateCooldownSeconds
             )
         ) {
+            AwazDiagnostics.log(context, "Skipped dup SMS ${payment.walletName} ${payment.amount}")
             return
         }
 
+        // Keep broadcast receiver alive while speech plays when screen is locked!
+        val pendingResult = goAsync()
         AwazPayPrefs.addTransaction(context, payment.toJsonObject())
         PaymentEventBridge.emitPayment(payment.toMap())
+        AwazDiagnostics.log(context, "SMS ${payment.walletName} Rs.${payment.amount.toLong()}")
+
         val romanFallback = PaymentParser.buildRomanAnnouncement(
             walletName = payment.walletName,
             amount = payment.amount,
             sender = if (settings.announceSender) payment.sender else null
         )
-        AwazForegroundService.speak(
+
+        UrduVoiceSpeaker.announce(
             context = context,
-            urduText = payment.urduAnnouncement,
+            text = payment.urduAnnouncement,
+            settings = settings,
             romanFallback = romanFallback,
-            force = false
+            onFinished = {
+                try {
+                    pendingResult.finish()
+                } catch (_: Exception) {
+                }
+            }
         )
     }
 }

@@ -24,7 +24,14 @@ class AwazForegroundService : Service() {
         super.onCreate()
         createChannel()
         startForegroundCompat(buildNotification("Soundbox ON • Payments sun raha hai"))
+        AwazDiagnostics.foregroundRunning = true
+        AwazDiagnostics.log(applicationContext, "Foreground service started")
         UrduVoiceSpeaker.ensureInitialized(applicationContext)
+    }
+
+    override fun onDestroy() {
+        AwazDiagnostics.foregroundRunning = false
+        super.onDestroy()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

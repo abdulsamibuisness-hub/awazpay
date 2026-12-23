@@ -45,6 +45,7 @@ class _AwazPayShellState extends State<AwazPayShell>
   int _tabIndex = 0;
   ServiceStatus _status = const ServiceStatus();
   SoundboxSettings _settings = const SoundboxSettings();
+  DiagnosticsSnapshot _diagnostics = const DiagnosticsSnapshot();
   List<PaymentTransaction> _transactions = [];
   StreamSubscription<PaymentTransaction>? _paymentSub;
 
@@ -80,21 +81,25 @@ class _AwazPayShellState extends State<AwazPayShell>
       _bridge.getServiceStatus(),
       _bridge.getSettings(),
       _bridge.getTransactions(),
+      _bridge.getDiagnostics(),
     ]);
     if (!mounted) return;
     setState(() {
       _status = results[0] as ServiceStatus;
       _settings = results[1] as SoundboxSettings;
       _transactions = results[2] as List<PaymentTransaction>;
+      _diagnostics = results[3] as DiagnosticsSnapshot;
     });
   }
 
   Future<void> _refreshStatusAndHistory() async {
     final status = await _bridge.getServiceStatus();
     final txs = await _bridge.getTransactions();
+    final diag = await _bridge.getDiagnostics();
     if (!mounted) return;
     setState(() {
       _status = status;
+      _diagnostics = diag;
       if (txs.isNotEmpty || status.isAndroid) {
         _transactions = txs;
       }
@@ -226,6 +231,15 @@ class _AwazPayShellState extends State<AwazPayShell>
         onOpenTtsSettings: _bridge.openTtsSettings,
         onRequestBatteryOptimization: _bridge.requestIgnoreBatteryOptimization,
         onQuickTest: _speakQuickTest,
+        onLockScreenTest: () async {
+          final ok = await _bridge.scheduleLockScreenTest(delaySeconds: 10);
+          _showSnack(
+            ok
+                ? 'Abhi phone LOCK karein — 10 second baad tez awaaz mein bolay ga!'
+                : 'Lock test schedule nahi ho saka.',
+          );
+          await _refreshStatusAndHistory();
+        },
         onOpenSimulator: _openSimulatorSheet,
         onReplay: _replayTx,
         onDeleteTx: _deleteTx,
@@ -252,6 +266,12 @@ class _AwazPayShellState extends State<AwazPayShell>
         },
         onOpenTtsSettings: _bridge.openTtsSettings,
         onClearHistory: _clearHistory,
+        diagnostics: _diagnostics,
+        onRefreshDiagnostics: _refreshStatusAndHistory,
+        onClearDiagnostics: () async {
+          await _bridge.clearDiagnostics();
+          await _refreshStatusAndHistory();
+        },
       ),
     ];
 

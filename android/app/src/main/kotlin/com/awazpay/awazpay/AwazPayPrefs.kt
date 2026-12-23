@@ -20,17 +20,19 @@ data class PaymentSettings(
     ),
     val customPackages: List<String> = emptyList(),
     val customKeywords: List<String> = emptyList(),
-    val speechRate: Float = 1.0f,
+    val speechRate: Float = 1.12f,
     val chimeEnabled: Boolean = true,
     val announceSender: Boolean = true,
     val boostVolume: Boolean = true,
+    val extraLoudBoost: Boolean = true,
     val targetVolumePercent: Int = 100,
     val repeatCount: Int = 1,
     val minAmount: Double = 0.0,
     val duplicateCooldownSeconds: Int = 20,
     val quietHoursEnabled: Boolean = false,
     val quietStartHour: Int = 23,
-    val quietEndHour: Int = 7
+    val quietEndHour: Int = 7,
+    val settingsVersion: Int = 2
 ) {
     fun toJsonObject(): JSONObject {
         return JSONObject().apply {
@@ -43,6 +45,7 @@ data class PaymentSettings(
             put("chimeEnabled", chimeEnabled)
             put("announceSender", announceSender)
             put("boostVolume", boostVolume)
+            put("extraLoudBoost", extraLoudBoost)
             put("targetVolumePercent", targetVolumePercent)
             put("repeatCount", repeatCount)
             put("minAmount", minAmount)
@@ -50,6 +53,7 @@ data class PaymentSettings(
             put("quietHoursEnabled", quietHoursEnabled)
             put("quietStartHour", quietStartHour)
             put("quietEndHour", quietEndHour)
+            put("settingsVersion", settingsVersion)
         }
     }
 
@@ -64,13 +68,15 @@ data class PaymentSettings(
             "chimeEnabled" to chimeEnabled,
             "announceSender" to announceSender,
             "boostVolume" to boostVolume,
+            "extraLoudBoost" to extraLoudBoost,
             "targetVolumePercent" to targetVolumePercent,
             "repeatCount" to repeatCount,
             "minAmount" to minAmount,
             "duplicateCooldownSeconds" to duplicateCooldownSeconds,
             "quietHoursEnabled" to quietHoursEnabled,
             "quietStartHour" to quietStartHour,
-            "quietEndHour" to quietEndHour
+            "quietEndHour" to quietEndHour,
+            "settingsVersion" to settingsVersion
         )
     }
 
@@ -117,23 +123,31 @@ data class PaymentSettings(
                     }
                 }
 
+                val savedVersion = obj.optInt("settingsVersion", 1)
+                val rawRate = obj.optDouble("speechRate", 1.12).toFloat()
+                val rawVol = obj.optInt("targetVolumePercent", 100)
+                val migratedRate = if (savedVersion < 2 && rawRate <= 1.0f) 1.12f else rawRate
+                val migratedVol = if (savedVersion < 2 && rawVol < 100) 100 else rawVol
+
                 PaymentSettings(
                     masterEnabled = obj.optBoolean("masterEnabled", true),
                     smsEnabled = obj.optBoolean("smsEnabled", true),
                     enabledWallets = wallets,
                     customPackages = packages,
                     customKeywords = keywords,
-                    speechRate = obj.optDouble("speechRate", 1.0).toFloat().coerceIn(0.6f, 1.5f),
+                    speechRate = migratedRate.coerceIn(0.6f, 1.5f),
                     chimeEnabled = obj.optBoolean("chimeEnabled", true),
                     announceSender = obj.optBoolean("announceSender", true),
-                    boostVolume = obj.optBoolean("boostVolume", true),
-                    targetVolumePercent = obj.optInt("targetVolumePercent", 100).coerceIn(10, 100),
+                    boostVolume = if (savedVersion < 2) true else obj.optBoolean("boostVolume", true),
+                    extraLoudBoost = obj.optBoolean("extraLoudBoost", true),
+                    targetVolumePercent = migratedVol.coerceIn(10, 100),
                     repeatCount = obj.optInt("repeatCount", 1).coerceIn(1, 2),
                     minAmount = obj.optDouble("minAmount", 0.0).coerceAtLeast(0.0),
                     duplicateCooldownSeconds = obj.optInt("duplicateCooldownSeconds", 20).coerceIn(3, 120),
                     quietHoursEnabled = obj.optBoolean("quietHoursEnabled", false),
                     quietStartHour = obj.optInt("quietStartHour", 23).coerceIn(0, 23),
-                    quietEndHour = obj.optInt("quietEndHour", 7).coerceIn(0, 23)
+                    quietEndHour = obj.optInt("quietEndHour", 7).coerceIn(0, 23),
+                    settingsVersion = 2
                 )
             } catch (_: Exception) {
                 PaymentSettings()
@@ -164,17 +178,19 @@ data class PaymentSettings(
                 enabledWallets = wallets,
                 customPackages = customPackages,
                 customKeywords = customKeywords,
-                speechRate = ((map["speechRate"] as? Number)?.toFloat() ?: defaults.speechRate).coerceIn(0.5f, 1.5f),
+                speechRate = ((map["speechRate"] as? Number)?.toFloat() ?: defaults.speechRate).coerceIn(0.6f, 1.5f),
                 chimeEnabled = (map["chimeEnabled"] as? Boolean) ?: defaults.chimeEnabled,
                 announceSender = (map["announceSender"] as? Boolean) ?: defaults.announceSender,
                 boostVolume = (map["boostVolume"] as? Boolean) ?: defaults.boostVolume,
+                extraLoudBoost = (map["extraLoudBoost"] as? Boolean) ?: defaults.extraLoudBoost,
                 targetVolumePercent = ((map["targetVolumePercent"] as? Number)?.toInt() ?: defaults.targetVolumePercent).coerceIn(10, 100),
                 repeatCount = ((map["repeatCount"] as? Number)?.toInt() ?: defaults.repeatCount).coerceIn(1, 2),
                 minAmount = ((map["minAmount"] as? Number)?.toDouble() ?: defaults.minAmount).coerceAtLeast(0.0),
                 duplicateCooldownSeconds = ((map["duplicateCooldownSeconds"] as? Number)?.toInt() ?: defaults.duplicateCooldownSeconds).coerceIn(3, 120),
                 quietHoursEnabled = (map["quietHoursEnabled"] as? Boolean) ?: defaults.quietHoursEnabled,
                 quietStartHour = ((map["quietStartHour"] as? Number)?.toInt() ?: defaults.quietStartHour).coerceIn(0, 23),
-                quietEndHour = ((map["quietEndHour"] as? Number)?.toInt() ?: defaults.quietEndHour).coerceIn(0, 23)
+                quietEndHour = ((map["quietEndHour"] as? Number)?.toInt() ?: defaults.quietEndHour).coerceIn(0, 23),
+                settingsVersion = 2
             )
         }
     }

@@ -13,6 +13,9 @@ class SettingsScreen extends StatelessWidget {
     required this.onSpeakSample,
     required this.onOpenTtsSettings,
     required this.onClearHistory,
+    required this.diagnostics,
+    required this.onRefreshDiagnostics,
+    required this.onClearDiagnostics,
   });
 
   final ServiceStatus status;
@@ -21,6 +24,9 @@ class SettingsScreen extends StatelessWidget {
   final ValueChanged<String> onSpeakSample;
   final VoidCallback onOpenTtsSettings;
   final VoidCallback onClearHistory;
+  final DiagnosticsSnapshot diagnostics;
+  final VoidCallback onRefreshDiagnostics;
+  final VoidCallback onClearDiagnostics;
 
   @override
   Widget build(BuildContext context) {
@@ -162,11 +168,21 @@ class SettingsScreen extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               title: const Text('Auto-Boost Volume'),
               subtitle: const Text(
-                'Payment aate waqt volume tezz kar ke wapis normal kare',
+                'Payment aate waqt Alarm & Media dono 100% kare',
               ),
               value: settings.boostVolume,
               onChanged: (v) =>
                   onUpdateSettings(settings.copyWith(boostVolume: v)),
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Extra Loud Boost (+14 dB)'),
+              subtitle: const Text(
+                'Dukaan/shor mein awaaz 2x tez karne ke liye LoudnessEnhancer',
+              ),
+              value: settings.extraLoudBoost,
+              onChanged: (v) =>
+                  onUpdateSettings(settings.copyWith(extraLoudBoost: v)),
             ),
             if (settings.boostVolume)
               _sliderRow(
@@ -296,7 +312,108 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+
+        // Live Soundbox Diagnostics
+        _sectionCard(
+          title: 'Live Soundbox Diagnostics',
+          children: [
+            _diagRow(
+              'Background Service',
+              diagnostics.foregroundRunning ? 'RUNNING' : 'STOPPED',
+            ),
+            _diagRow('Listener Connected', diagnostics.listenerConnectedAt),
+            _diagRow('TTS Status', diagnostics.ttsState),
+            if (status.alarmVolume.isNotEmpty)
+              _diagRow(
+                'Volumes (Alarm / Music)',
+                '${status.alarmVolume}  •  ${status.musicVolume}',
+              ),
+            _diagRow('Last Speech', diagnostics.lastSpeechAt),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: onRefreshDiagnostics,
+                    icon: const Icon(Icons.refresh_rounded, size: 17),
+                    label: const Text('Refresh'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                OutlinedButton.icon(
+                  onPressed: onClearDiagnostics,
+                  icon: const Icon(Icons.clear_all_rounded, size: 17),
+                  label: const Text('Clear Logs'),
+                ),
+              ],
+            ),
+            if (diagnostics.logs.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AwazTheme.canvas,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: diagnostics.logs
+                      .take(12)
+                      .map(
+                        (line) => Padding(
+                          padding: const EdgeInsets.only(bottom: 3),
+                          child: Text(
+                            line,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: AwazTheme.ink,
+                              fontFamily: 'monospace',
+                            ),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ),
+            ],
+          ],
+        ),
       ],
+    );
+  }
+
+  Widget _diagRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 2,
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 12,
+                color: AwazTheme.mutedInk,
+              ),
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AwazTheme.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
