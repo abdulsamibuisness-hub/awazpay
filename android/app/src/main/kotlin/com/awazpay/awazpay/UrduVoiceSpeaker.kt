@@ -2,12 +2,14 @@ package com.awazpay.awazpay
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -16,6 +18,9 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
+    private const val WAKE_LOCK_TAG = "AwazPay:PaymentSpeechWakeLock"
+    private const val WAKE_LOCK_TIMEOUT_MS = 25_000L
+
     private var tts: TextToSpeech? = null
     private var initialized = false
     private var initializing = false
@@ -24,8 +29,10 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
     private var hasOfflineUrduVoice = false
     private val pendingQueue = mutableListOf<PendingSpeech>()
     private val previousVolumes = ConcurrentHashMap<String, Int>()
+    private val focusRequests = ConcurrentHashMap<String, AudioFocusRequest>()
     private var appContext: Context? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private data class PendingSpeech(
         val urduText: String,
@@ -36,6 +43,11 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
         val targetVolumePercent: Int,
         val repeatCount: Int
     )
+
+    private val speechAudioAttributes: AudioAttributes = AudioAttributes.Builder()
+        .setUsage(AudioAttributes.USAGE_ALARM)
+        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+        .build()
 
     @Synchronized
     fun ensureInitialized(context: Context) {
@@ -49,31 +61,55 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
         }
     }
 
+    @Synchronized
+    private fun acquireWakeLock(context: Context) {
+        try {
+            if (wakeLock == null) {
+                val pm = context.applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                    setReferenceCounted(false)
+                }
+            }
+            wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+        } catch (_: Exception) {
+        }
+    }
+
+    @Synchronized
+    private fun releaseWakeLock() {
+        try {
+            if (wakeLock?.isHeld == true) {
+                wakeLock?.release()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
     override fun onInit(status: Int) {
         initializing = false
         if (status != TextToSpeech.SUCCESS) {
             initialized = false
+            releaseWakeLock()
             return
         }
 
         val engine = tts ?: return
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-            .build()
-        engine.setAudioAttributes(audioAttributes)
-
+        engine.setAudioAttributes(speechAudioAttributes)
         selectBestOfflineVoice(engine)
 
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) {
-                utteranceId?.let { restoreVolumeIfNeeded(it) }
+                utteranceId?.let { cleanupAfterUtterance(it) }
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                utteranceId?.let { restoreVolumeIfNeeded(it) }
+                utteranceId?.let { cleanupAfterUtterance(it) }
+            }
+
+            override fun onError(utteranceId: String?, errorCode: Int) {
+                utteranceId?.let { cleanupAfterUtterance(it) }
             }
         })
 
@@ -86,10 +122,16 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
         queued.forEach { speakInternal(it) }
     }
 
+    private fun cleanupAfterUtterance(utteranceId: String) {
+        restoreVolumeIfNeeded(utteranceId)
+        abandonAudioFocus(utteranceId)
+        releaseWakeLock()
+    }
+
     /**
      * Prefers an on-device (offline) Urdu voice (`!isNetworkConnectionRequired`) so
      * AwazPay speaks reliably with zero internet connection. Falls back to an offline
-     * English/Hindi voice (using Roman Urdu phrasing) when Urdu data isn't installed yet.
+     * Hindi/English voice (using Roman Urdu phrasing) when Urdu data isn't installed yet.
      */
     private fun selectBestOfflineVoice(engine: TextToSpeech) {
         hasUrduVoice = false
@@ -120,7 +162,6 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
             return
         }
 
-        // Next try locale availability check (covers engines that don't expose voice list)
         val candidates = listOf(Locale("ur", "PK"), Locale("ur", "IN"), Locale("ur"))
         for (locale in candidates) {
             val result = engine.isLanguageAvailable(locale)
@@ -132,7 +173,6 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
             }
         }
 
-        // Offline fallback voice so announcements NEVER stay silent without internet
         val offlineFallback = allVoices
             .filter { !it.isNetworkConnectionRequired }
             .sortedBy { voice ->
@@ -187,7 +227,9 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
         romanFallback: String? = null
     ) {
         if (!force && (!settings.masterEnabled || settings.isInQuietHours())) return
+        acquireWakeLock(context)
         ensureInitialized(context)
+
         val request = PendingSpeech(
             urduText = text,
             romanFallback = romanFallback,
@@ -211,23 +253,24 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
             val ctx = appContext ?: return@post
             val engine = tts ?: return@post
 
+            acquireWakeLock(ctx)
             val utteranceId = UUID.randomUUID().toString()
+            requestAudioFocus(ctx, utteranceId)
             if (request.boostVolume) {
-                boostStreamVolume(ctx, utteranceId, request.targetVolumePercent)
+                boostAlarmVolume(ctx, utteranceId, request.targetVolumePercent)
             }
 
             if (request.chimeEnabled) {
                 playPaymentChime()
             }
 
-            val delayMs = if (request.chimeEnabled) 320L else 0L
+            val delayMs = if (request.chimeEnabled) 240L else 0L
             mainHandler.postDelayed({
                 try {
-                    engine.setSpeechRate(request.speechRate.coerceIn(0.5f, 1.5f))
-                    engine.setPitch(1.02f)
+                    engine.setAudioAttributes(speechAudioAttributes)
+                    engine.setSpeechRate(request.speechRate.coerceIn(0.6f, 1.5f))
+                    engine.setPitch(1.0f)
 
-                    // Use native Urdu script when an Urdu voice is ready; otherwise speak Roman Urdu
-                    // via the offline fallback voice so payment alerts always stay audible offline.
                     val spokenText = if (!hasUrduVoice && !request.romanFallback.isNullOrBlank()) {
                         request.romanFallback
                     } else {
@@ -235,35 +278,89 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
                     }
 
                     val params = Bundle().apply {
+                        putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, AudioManager.STREAM_ALARM)
+                        putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, 1.0f)
                         putString(TextToSpeech.Engine.KEY_FEATURE_NETWORK_SYNTHESIS, "false")
                     }
 
                     val count = request.repeatCount.coerceIn(1, 2)
+                    var lastResult = TextToSpeech.SUCCESS
                     for (i in 0 until count) {
                         val isLast = i == count - 1
                         val id = if (isLast) utteranceId else "${utteranceId}_$i"
                         val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
                         if (i > 0) {
-                            engine.playSilentUtterance(450L, TextToSpeech.QUEUE_ADD, "${utteranceId}_gap_$i")
+                            engine.playSilentUtterance(400L, TextToSpeech.QUEUE_ADD, "${utteranceId}_gap_$i")
                         }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                        lastResult = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                             engine.speak(spokenText, mode, params, id)
                         } else {
                             @Suppress("DEPRECATION")
                             engine.speak(spokenText, mode, null)
                         }
                     }
+
+                    if (lastResult == TextToSpeech.ERROR) {
+                        // TTS binding died in background: re-init and retry once
+                        synchronized(this) {
+                            initialized = false
+                            initializing = false
+                            pendingQueue.add(request)
+                        }
+                        cleanupAfterUtterance(utteranceId)
+                        ensureInitialized(ctx)
+                    } else {
+                        // Safety release in case OEM engine never fires onDone
+                        mainHandler.postDelayed({ cleanupAfterUtterance(utteranceId) }, 12_000L)
+                    }
                 } catch (_: Exception) {
-                    restoreVolumeIfNeeded(utteranceId)
+                    cleanupAfterUtterance(utteranceId)
                 }
             }, delayMs)
         }
     }
 
-    private fun boostStreamVolume(context: Context, utteranceId: String, targetPercent: Int) {
+    private fun requestAudioFocus(context: Context, utteranceId: String) {
         try {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            val stream = AudioManager.STREAM_MUSIC
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                    .setAudioAttributes(speechAudioAttributes)
+                    .setAcceptsDelayedFocusGain(false)
+                    .build()
+                focusRequests[utteranceId] = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    null,
+                    AudioManager.STREAM_ALARM,
+                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun abandonAudioFocus(utteranceId: String) {
+        val ctx = appContext ?: return
+        try {
+            val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequests.remove(utteranceId)?.let { audioManager.abandonAudioFocusRequest(it) }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
+     * Boosts STREAM_ALARM (matching USAGE_ALARM above) so payments announce loudly
+     * even when the phone is locked, in Vibrate/Silent mode, or Media volume is low.
+     */
+    private fun boostAlarmVolume(context: Context, utteranceId: String, targetPercent: Int) {
+        try {
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val stream = AudioManager.STREAM_ALARM
             val current = audioManager.getStreamVolume(stream)
             val max = audioManager.getStreamMaxVolume(stream)
             val target = ((max * targetPercent) / 100.0).toInt().coerceIn(1, max)
@@ -280,15 +377,15 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
         val ctx = appContext ?: return
         try {
             val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, prev, 0)
+            audioManager.setStreamVolume(AudioManager.STREAM_ALARM, prev, 0)
         } catch (_: Exception) {
         }
     }
 
     private fun playPaymentChime() {
         try {
-            val toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
-            toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 160)
+            val toneGen = ToneGenerator(AudioManager.STREAM_ALARM, 100)
+            toneGen.startTone(ToneGenerator.TONE_PROP_ACK, 180)
             mainHandler.postDelayed({
                 try {
                     toneGen.release()
@@ -304,5 +401,6 @@ object UrduVoiceSpeaker : TextToSpeech.OnInitListener {
             tts?.stop()
         } catch (_: Exception) {
         }
+        releaseWakeLock()
     }
 }

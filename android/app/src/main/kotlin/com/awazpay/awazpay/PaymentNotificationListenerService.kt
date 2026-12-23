@@ -1,6 +1,8 @@
 package com.awazpay.awazpay
 
 import android.app.Notification
+import android.content.ComponentName
+import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -8,7 +10,18 @@ class PaymentNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        AwazForegroundService.syncWithSettings(applicationContext)
         UrduVoiceSpeaker.ensureInitialized(applicationContext)
+    }
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            try {
+                requestRebind(ComponentName(this, PaymentNotificationListenerService::class.java))
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -58,11 +71,11 @@ class PaymentNotificationListenerService : NotificationListenerService() {
             amount = payment.amount,
             sender = if (settings.announceSender) payment.sender else null
         )
-        UrduVoiceSpeaker.announce(
-            applicationContext,
-            payment.urduAnnouncement,
-            settings,
-            romanFallback = romanFallback
+        AwazForegroundService.speak(
+            context = applicationContext,
+            urduText = payment.urduAnnouncement,
+            romanFallback = romanFallback,
+            force = false
         )
     }
 }

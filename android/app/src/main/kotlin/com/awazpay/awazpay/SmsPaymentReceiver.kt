@@ -45,11 +45,11 @@ class SmsPaymentReceiver : BroadcastReceiver() {
             amount = payment.amount,
             sender = if (settings.announceSender) payment.sender else null
         )
-        UrduVoiceSpeaker.announce(
-            context,
-            payment.urduAnnouncement,
-            settings,
-            romanFallback = romanFallback
+        AwazForegroundService.speak(
+            context = context,
+            urduText = payment.urduAnnouncement,
+            romanFallback = romanFallback,
+            force = false
         )
     }
 }

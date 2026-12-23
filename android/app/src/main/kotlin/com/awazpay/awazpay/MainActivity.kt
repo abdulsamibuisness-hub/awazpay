@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         UrduVoiceSpeaker.ensureInitialized(applicationContext)
+        AwazForegroundService.syncWithSettings(applicationContext)
+        requestPostNotificationsIfNeeded()
 
         EventChannel(flutterEngine.dartExecutor.binaryMessenger, eventChannelName)
             .setStreamHandler(PaymentEventBridge)
@@ -111,6 +113,7 @@ class MainActivity : FlutterActivity() {
                         if (map != null) {
                             val settings = PaymentSettings.fromMap(map)
                             AwazPayPrefs.saveSettings(applicationContext, settings)
+                            AwazForegroundService.syncWithSettings(applicationContext)
                             result.success(true)
                         } else {
                             result.success(false)
@@ -231,5 +234,21 @@ class MainActivity : FlutterActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun requestPostNotificationsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    4022
+                )
+            }
+        }
     }
 }
